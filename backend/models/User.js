@@ -16,6 +16,13 @@ const userSchema = new mongoose.Schema(
     },
     address: { type: String, trim: true },
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    lastLogin: { type: Date },
+    deactivatedBy: { type: String, enum: ['self', 'admin'] },
+    statusReason: { type: String, trim: true, default: '' },
+    isDeleted: { type: Boolean, default: false },
+    deletedAt: { type: Date },
+    deletedBy: { type: String, enum: ['self', 'admin'] },
+    deletedReason: { type: String, trim: true, default: '' },
   },
   { timestamps: true }
 );

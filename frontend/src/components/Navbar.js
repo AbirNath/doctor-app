@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import NotificationBell from './NotificationBell';
 
@@ -54,14 +54,15 @@ const Navbar = () => {
         </button>
         <div className={`navbar-menu ${menuOpen ? 'active' : ''}`}>
           {navLinks().map((link) => (
-            <Link
+            <NavLink
               key={link.to}
               to={link.to}
-              className="nav-link"
+              end={link.to === '/'}
+              className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
               onClick={() => setMenuOpen(false)}
             >
               <i className={`fas ${link.icon}`} /> {link.label}
-            </Link>
+            </NavLink>
           ))}
           {user && (
             <>

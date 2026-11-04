@@ -23,6 +23,29 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   useEffect(() => {
+    const handleDeactivated = (event) => {
+      const message = event.detail?.message || '';
+      const reason = event.detail?.reason || '';
+      const deleted = /deleted/i.test(message);
+      let text = deleted
+        ? 'Your account has been deleted.'
+        : 'Your account has been deactivated.';
+      if (deleted || event.detail?.code === 'ADMIN_DEACTIVATED') {
+        text += ' Please contact support for assistance.';
+      }
+      if (reason) text += ` Reason: ${reason}`;
+      sessionStorage.setItem('authError', text);
+      setUser(null);
+      setNotifications([]);
+      if (window.location.pathname !== '/login') {
+        window.location.replace('/login');
+      }
+    };
+    window.addEventListener('account-deactivated', handleDeactivated);
+    return () => window.removeEventListener('account-deactivated', handleDeactivated);
+  }, []);
+
+  useEffect(() => {
     if (!user) return;
     const fetchNotifications = async () => {
       try {
@@ -47,6 +70,12 @@ export const AuthProvider = ({ children }) => {
     return data;
   };
 
+  const reactivate = async (email, password) => {
+    const { data } = await authAPI.reactivate({ email, password });
+    setUser(data);
+    return data;
+  };
+
   const logout = async () => {
     try {
       await authAPI.logout();
@@ -58,7 +87,7 @@ export const AuthProvider = ({ children }) => {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout, notifications, setNotifications, unreadCount }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, reactivate, notifications, setNotifications, unreadCount }}>
       {children}
     </AuthContext.Provider>
   );

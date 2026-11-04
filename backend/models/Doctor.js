@@ -12,6 +12,10 @@ const doctorSchema = new mongoose.Schema(
     isDoctor: { type: Boolean, default: false },
     applicationStatus: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
     adminMessage: { type: String, trim: true, default: '' },
+    isDeleted: { type: Boolean, default: false },
+    deletedAt: { type: Date },
+    deletedBy: { type: String, enum: ['self', 'admin'] },
+    deletedReason: { type: String, trim: true, default: '' },
   },
   { timestamps: true }
 );

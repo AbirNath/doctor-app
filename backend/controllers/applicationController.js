@@ -1,6 +1,7 @@
 const Doctor = require('../models/Doctor');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
+const { recordAudit } = require('../utils/audit');
 
 exports.submitApplication = async (req, res) => {
   try {
@@ -8,6 +9,7 @@ exports.submitApplication = async (req, res) => {
 
     let doctor = await Doctor.findOne({ user: req.user._id });
     if (doctor) {
+      if (doctor.isDeleted) return res.status(400).json({ message: 'Your doctor profile was removed by an administrator. Please contact support.' });
       if (doctor.isDoctor) return res.status(400).json({ message: 'You are already a doctor' });
       if (doctor.applicationStatus === 'pending') return res.status(400).json({ message: 'Application already pending' });
       doctor.specialization = specialization;
@@ -45,7 +47,7 @@ exports.submitApplication = async (req, res) => {
 
 exports.getMyApplication = async (req, res) => {
   try {
-    const doctor = await Doctor.findOne({ user: req.user._id }).populate('user', 'firstname lastname email');
+    const doctor = await Doctor.findOne({ user: req.user._id, isDeleted: { $ne: true } }).populate('user', 'firstname lastname email');
     if (!doctor) return res.status(404).json({ message: 'No application found' });
     res.json(doctor);
   } catch (error) {
@@ -55,7 +57,7 @@ exports.getMyApplication = async (req, res) => {
 
 exports.getAllApplications = async (req, res) => {
   try {
-    const applications = await Doctor.find({})
+    const applications = await Doctor.find({ isDeleted: { $ne: true } })
       .populate('user', 'firstname lastname email age gender mobile address')
       .sort({ createdAt: -1 });
     res.json(applications);
@@ -67,8 +69,8 @@ exports.getAllApplications = async (req, res) => {
 exports.approveApplication = async (req, res) => {
   try {
     const { reason } = req.body;
-    const doctor = await Doctor.findById(req.params.id).populate('user', 'firstname lastname');
-    if (!doctor) return res.status(404).json({ message: 'Application not found' });
+    const doctor = await Doctor.findById(req.params.id).populate('user', 'firstname lastname email');
+    if (!doctor || doctor.isDeleted) return res.status(404).json({ message: 'Application not found' });
 
     doctor.isDoctor = true;
     doctor.applicationStatus = 'approved';
@@ -84,6 +86,19 @@ exports.approveApplication = async (req, res) => {
       link: '/profile',
     });
 
+    await recordAudit({
+      actor: req.user._id,
+      actorRole: req.user.role,
+      source: 'admin',
+      action: 'application_approved',
+      targetUser: doctor.user._id,
+      targetDoctor: doctor._id,
+      targetName: `${doctor.user.firstname} ${doctor.user.lastname}`.trim(),
+      targetEmail: doctor.user.email,
+      targetRole: 'doctor',
+      reason: reason || '',
+    });
+
     res.json({ message: 'Application approved', doctor });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -93,8 +108,8 @@ exports.approveApplication = async (req, res) => {
 exports.rejectApplication = async (req, res) => {
   try {
     const { reason } = req.body;
-    const doctor = await Doctor.findById(req.params.id).populate('user', 'firstname lastname');
-    if (!doctor) return res.status(404).json({ message: 'Application not found' });
+    const doctor = await Doctor.findById(req.params.id).populate('user', 'firstname lastname email');
+    if (!doctor || doctor.isDeleted) return res.status(404).json({ message: 'Application not found' });
     if (!reason || !reason.trim()) return res.status(400).json({ message: 'Rejection reason is required' });
 
     doctor.applicationStatus = 'rejected';
@@ -106,6 +121,19 @@ exports.rejectApplication = async (req, res) => {
       message: `Your doctor application has been rejected. Reason: ${doctor.adminMessage}. You can reapply with updated information.`,
       type: 'error',
       link: '/apply-doctor',
+    });
+
+    await recordAudit({
+      actor: req.user._id,
+      actorRole: req.user.role,
+      source: 'admin',
+      action: 'application_rejected',
+      targetUser: doctor.user._id,
+      targetDoctor: doctor._id,
+      targetName: `${doctor.user.firstname} ${doctor.user.lastname}`.trim(),
+      targetEmail: doctor.user.email,
+      targetRole: doctor.isDoctor ? 'doctor' : 'user',
+      reason: doctor.adminMessage,
     });
 
     res.json({ message: 'Application rejected', doctor });

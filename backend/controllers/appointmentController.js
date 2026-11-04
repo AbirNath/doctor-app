@@ -1,5 +1,6 @@
 const Appointment = require('../models/Appointment');
 const Doctor = require('../models/Doctor');
+const User = require('../models/User');
 const Notification = require('../models/Notification');
 
 const weekdayOf = (value) => {
@@ -27,6 +28,14 @@ const parseSlotStart = (dateValue, timeSlot) => {
   return new Date(parts[0], parts[1] - 1, parts[2], hour, min, 0, 0);
 };
 
+const isValidDateString = (value) => {
+  const str = String(value || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return false;
+  const [year, month, day] = str.split('-').map(Number);
+  const local = new Date(year, month - 1, day);
+  return local.getFullYear() === year && local.getMonth() === month - 1 && local.getDate() === day;
+};
+
 exports.bookAppointment = async (req, res) => {
   try {
     const { doctorId, doctorUserId, date, timeSlot, reason, bloodGroup, familyDiseases } = req.body;
@@ -34,8 +43,14 @@ exports.bookAppointment = async (req, res) => {
       return res.status(400).json({ message: 'Doctor, date and time slot are required' });
     }
 
-    const doctor = await Doctor.findById(doctorId);
+    const doctor = await Doctor.findById(doctorId).populate('user', 'status');
     if (!doctor) return res.status(404).json({ message: 'Doctor not found' });
+    if (!doctor.isDoctor || doctor.isDeleted) {
+      return res.status(400).json({ message: 'This doctor is not accepting appointments at the moment' });
+    }
+    if (!doctor.user || doctor.user.status === 'inactive') {
+      return res.status(400).json({ message: 'This doctor is currently unavailable' });
+    }
 
     const day = weekdayOf(date);
     const availableDays = doctor.availableDays || [];
@@ -54,7 +69,7 @@ exports.bookAppointment = async (req, res) => {
       doctorUser: doctorUserId,
       date,
       timeSlot,
-      status: { $ne: 'cancelled' },
+      status: { $nin: ['cancelled', 'rejected'] },
     });
     if (existing) {
       return res.status(400).json({ message: 'This time slot is already booked' });
@@ -87,7 +102,7 @@ exports.bookAppointment = async (req, res) => {
 exports.getUserAppointments = async (req, res) => {
   try {
     const appointments = await Appointment.find({ user: req.user._id })
-      .populate('doctor', 'specialization fees')
+      .populate('doctor', 'specialization fees availableDays')
       .populate('doctorUser', 'firstname lastname')
       .sort({ date: -1, createdAt: -1 });
     res.json(appointments);
@@ -192,6 +207,107 @@ exports.cancelAppointment = async (req, res) => {
       type: 'warning',
       link: '/appointments?status=cancelled',
     });
+
+    res.json(appointment);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+exports.rescheduleAppointment = async (req, res) => {
+  try {
+    const appointment = await Appointment.findById(req.params.id);
+    if (!appointment) return res.status(404).json({ message: 'Appointment not found' });
+
+    const isOwnerUser = appointment.user.toString() === req.user._id.toString();
+    if (req.user.role !== 'admin' && !isOwnerUser) {
+      return res.status(403).json({ message: 'Not authorized to reschedule this appointment' });
+    }
+
+    if (!['pending', 'approved'].includes(appointment.status)) {
+      return res.status(400).json({ message: 'Only pending or approved appointments can be rescheduled' });
+    }
+
+    const date = String(req.body.date || '').slice(0, 10);
+    const timeSlot = String(req.body.timeSlot || '').trim();
+    if (!date || !timeSlot) {
+      return res.status(400).json({ message: 'New date and time slot are required' });
+    }
+    if (!isValidDateString(date)) {
+      return res.status(400).json({ message: 'Invalid appointment date' });
+    }
+
+    const currentDate = new Date(appointment.date).toISOString().slice(0, 10);
+    if (currentDate === date && appointment.timeSlot === timeSlot) {
+      return res.status(400).json({ message: 'Please choose a different date or time slot' });
+    }
+
+    const doctor = await Doctor.findById(appointment.doctor).populate('user', 'status');
+    if (!doctor || !doctor.isDoctor || doctor.isDeleted) {
+      return res.status(400).json({ message: 'This doctor is not accepting appointments at the moment' });
+    }
+    if (!doctor.user || doctor.user.status === 'inactive') {
+      return res.status(400).json({ message: 'This doctor is currently unavailable' });
+    }
+
+    const day = weekdayOf(date);
+    const availableDays = doctor.availableDays || [];
+    if (availableDays.length && !availableDays.includes(day)) {
+      return res.status(400).json({
+        message: `Doctor is not available on ${day}. Available days: ${availableDays.join(', ')}.`,
+      });
+    }
+
+    const slotStart = parseSlotStart(date, timeSlot);
+    if (!slotStart) {
+      return res.status(400).json({ message: 'Invalid time slot' });
+    }
+    if (slotStart.getTime() <= Date.now()) {
+      return res.status(400).json({ message: 'The selected time slot has already passed. Please choose a later slot.' });
+    }
+
+    const conflict = await Appointment.findOne({
+      _id: { $ne: appointment._id },
+      doctorUser: appointment.doctorUser,
+      date: new Date(date),
+      timeSlot,
+      status: { $nin: ['cancelled', 'rejected'] },
+    });
+    if (conflict) {
+      return res.status(400).json({ message: 'This time slot is already booked' });
+    }
+
+    const previousDate = appointment.date;
+    const previousSlot = appointment.timeSlot;
+    const wasApproved = appointment.status === 'approved';
+
+    appointment.date = new Date(date);
+    appointment.timeSlot = timeSlot;
+    if (wasApproved) appointment.status = 'pending';
+    appointment.statusReason = '';
+    await appointment.save();
+
+    const patient = await User.findById(appointment.user).select('firstname lastname');
+    const patientName = patient ? `${patient.firstname} ${patient.lastname}`.trim() : 'The patient';
+    const changeText = `from ${formatDate(previousDate)} at ${previousSlot} to ${formatDate(date)} at ${timeSlot}`;
+
+    await Notification.create({
+      user: appointment.doctorUser,
+      message: isOwnerUser
+        ? `${patientName} rescheduled an appointment ${changeText}.`
+        : `An administrator rescheduled ${patientName}'s appointment ${changeText}.`,
+      type: 'info',
+      link: '/appointments?status=pending',
+    });
+
+    if (!isOwnerUser) {
+      await Notification.create({
+        user: appointment.user,
+        message: `Your appointment with Dr. ${doctor.user.firstname} ${doctor.user.lastname} was rescheduled by an administrator ${changeText}.${wasApproved ? ' It is pending review again.' : ''}`,
+        type: 'info',
+        link: '/appointments?status=pending',
+      });
+    }
 
     res.json(appointment);
   } catch (error) {

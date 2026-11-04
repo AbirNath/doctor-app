@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { userAPI, doctorAPI, applicationAPI, authAPI } from '../services/api';
+import { userAPI, doctorAPI, applicationAPI, authAPI, reasonAPI } from '../services/api';
 import { PasswordInput, PasswordStrength } from '../components/PasswordInput';
+import ReasonSelect from '../components/ReasonSelect';
 
 const Profile = () => {
   const { user, logout } = useAuth();
@@ -26,6 +27,14 @@ const Profile = () => {
   const [docMsg, setDocMsg] = useState('');
   const [docError, setDocError] = useState('');
   const [docForm, setDocForm] = useState({ fees: '', availableDays: [] });
+  const [accountReasons, setAccountReasons] = useState({});
+  const [accountAction, setAccountAction] = useState(null);
+  const [accountPassword, setAccountPassword] = useState('');
+  const [accountReason, setAccountReason] = useState('');
+  const [accountCustomReason, setAccountCustomReason] = useState('');
+  const [accountError, setAccountError] = useState('');
+  const [accountLoading, setAccountLoading] = useState(false);
+  const [showAccountPass, setShowAccountPass] = useState(false);
 
   useEffect(() => {
     if (!docMsg) return;
@@ -73,6 +82,16 @@ const Profile = () => {
     }
     fetchDoctorData();
   }, [user]);
+
+  useEffect(() => {
+    const fetchAccountReasons = async () => {
+      try {
+        const { data } = await reasonAPI.get();
+        setAccountReasons(data.account || {});
+      } catch { setAccountReasons({}); }
+    };
+    fetchAccountReasons();
+  }, []);
 
   const resetForm = () => {
     setForm({
@@ -227,9 +246,61 @@ const Profile = () => {
     }
   };
 
+  const openAccountAction = (action) => {
+    setAccountAction(action);
+    setAccountPassword('');
+    setAccountReason('');
+    setAccountCustomReason('');
+    setAccountError('');
+    setShowAccountPass(false);
+  };
+
+  const closeAccountAction = () => {
+    if (accountLoading) return;
+    setAccountAction(null);
+    setAccountPassword('');
+    setAccountReason('');
+    setAccountCustomReason('');
+    setAccountError('');
+  };
+
+  const runAccountAction = async () => {
+    if (!accountAction) return;
+    setAccountError('');
+    if (!accountPassword) {
+      setAccountError('Please enter your password to continue');
+      return;
+    }
+
+    const reason = accountReason === 'Other' ? accountCustomReason.trim() : accountReason;
+    if (accountAction === 'delete' && !reason) {
+      setAccountError(accountReason === 'Other' ? 'Please write your deletion reason' : 'Please select a deletion reason');
+      return;
+    }
+    setAccountLoading(true);
+    try {
+      if (accountAction === 'deactivate') {
+        await userAPI.deactivateSelf({ password: accountPassword, reasonChoice: accountReason, customReason: accountCustomReason });
+        sessionStorage.setItem('authNotice', 'Your account has been deactivated. Log in again to reactivate it.');
+      } else {
+        await userAPI.deleteSelf({ password: accountPassword, reasonChoice: accountReason, customReason: accountCustomReason });
+        sessionStorage.setItem('authError', 'Your account has been deleted. You can no longer log in.');
+      }
+      window.location.replace('/login');
+    } catch (err) {
+      setAccountError(err.response?.data?.message || 'Could not update your account');
+    } finally {
+      setAccountLoading(false);
+    }
+  };
+
   const fieldLabels = {
     firstname: 'First Name', lastname: 'Last Name', age: 'Age', gender: 'Gender', mobile: 'Mobile', address: 'Address',
   };
+
+  const accountRole = user?.role === 'doctor' ? 'doctor' : 'user';
+  const accountGroup = accountAction === 'delete' ? 'selfDelete' : 'selfDeactivate';
+  const accountOptions = accountReasons?.[accountGroup]?.[accountRole] || [];
 
   return (
     <div className="profile-page">
@@ -258,7 +329,7 @@ const Profile = () => {
               {Object.keys(fieldLabels).map((key) => (
                 <div className="view-field" key={key}>
                   <span className="view-label">{fieldLabels[key]}</span>
-                  <span className="view-value">{form[key] || '—'}</span>
+                  <span className="view-value">{form[key] || '-'}</span>
                 </div>
               ))}
             </div>
@@ -320,7 +391,7 @@ const Profile = () => {
               <div className="view-fields">
                 <div className="view-field">
                   <span className="view-label">Registration No</span>
-                  <span className="view-value">{doctorProfile.registrationNo || '—'}</span>
+                  <span className="view-value">{doctorProfile.registrationNo || '-'}</span>
                 </div>
                 <div className="view-field">
                   <span className="view-label">Specialization</span>
@@ -328,7 +399,7 @@ const Profile = () => {
                 </div>
                 <div className="view-field">
                   <span className="view-label">Qualifications</span>
-                  <span className="view-value">{doctorProfile.qualifications || '—'}</span>
+                  <span className="view-value">{doctorProfile.qualifications || '-'}</span>
                 </div>
                 <div className="view-field">
                   <span className="view-label">Experience</span>
@@ -345,7 +416,7 @@ const Profile = () => {
                       <span className="day-chips">
                         {doctorProfile.availableDays.map((day) => <span key={day} className="day-chip">{day.slice(0, 3)}</span>)}
                       </span>
-                    ) : '—'}
+                    ) : '-'}
                   </span>
                 </div>
                 <div className="view-field">
@@ -360,7 +431,7 @@ const Profile = () => {
                 <div className="form-row">
                   <div className="form-group">
                     <label>Registration No</label>
-                    <input type="text" value={doctorProfile.registrationNo || '—'} disabled />
+                    <input type="text" value={doctorProfile.registrationNo || '-'} disabled />
                   </div>
                   <div className="form-group">
                     <label>Specialization</label>
@@ -370,7 +441,7 @@ const Profile = () => {
                 <div className="form-row">
                   <div className="form-group">
                     <label>Qualifications</label>
-                    <input type="text" value={doctorProfile.qualifications || '—'} disabled />
+                    <input type="text" value={doctorProfile.qualifications || '-'} disabled />
                   </div>
                   <div className="form-group">
                     <label>Experience</label>
@@ -474,7 +545,7 @@ const Profile = () => {
                 <div className="view-fields">
                 <div className="view-field">
                   <span className="view-label">Registration No</span>
-                  <span className="view-value">{myApplication.registrationNo || '—'}</span>
+                  <span className="view-value">{myApplication.registrationNo || '-'}</span>
                 </div>
                 <div className="view-field">
                   <span className="view-label">Specialization</span>
@@ -482,7 +553,7 @@ const Profile = () => {
                 </div>
                 <div className="view-field">
                   <span className="view-label">Qualifications</span>
-                  <span className="view-value">{myApplication.qualifications || '—'}</span>
+                  <span className="view-value">{myApplication.qualifications || '-'}</span>
                 </div>
                 <div className="view-field">
                   <span className="view-label">Experience</span>
@@ -499,7 +570,7 @@ const Profile = () => {
                       <span className="day-chips">
                         {myApplication.availableDays.map((day) => <span key={day} className="day-chip">{day.slice(0, 3)}</span>)}
                       </span>
-                    ) : '—'}
+                    ) : '-'}
                   </span>
                 </div>
               </div>
@@ -521,7 +592,82 @@ const Profile = () => {
           </div>
         )}
 
+        {user && user.role !== 'admin' && (
+          <div className="form-card account-card">
+            <h3><i className="fas fa-user-shield" /> Account Management</h3>
+            <p className="status-note">
+              Deactivate your account temporarily and reactivate it by logging in again.
+              Deleting your account is permanent from your side; existing appointments and reports are kept.
+            </p>
+            <div className="form-actions">
+              <button className="btn btn-outline" onClick={() => openAccountAction('deactivate')}>
+                <i className="fas fa-pause-circle" /> Deactivate Account
+              </button>
+              <button className="btn btn-danger" onClick={() => openAccountAction('delete')}>
+                <i className="fas fa-trash-alt" /> Delete Account
+              </button>
+            </div>
+          </div>
+        )}
+
       </div>
+
+      {accountAction && (
+        <div className="modal-overlay" onClick={closeAccountAction}>
+          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
+            <h3>
+              <i
+                className={`fas ${accountAction === 'delete' ? 'fa-trash-alt' : 'fa-pause-circle'}`}
+                style={{ color: 'var(--danger)' }}
+              />
+              {accountAction === 'delete' ? 'Delete Your Account' : 'Deactivate Your Account'}
+            </h3>
+            <p>
+              {accountAction === 'delete'
+                ? 'This will permanently close your account. You will not be able to log in again.'
+                : 'This will pause your account. You can reactivate it by logging in again.'}
+            </p>
+            <div className={`alert ${accountAction === 'delete' ? 'alert-error' : 'alert-info'}`}>
+              <i className={`fas ${accountAction === 'delete' ? 'fa-exclamation-triangle' : 'fa-info-circle'}`} />
+              <span>
+                {accountAction === 'delete'
+                  ? 'Your past appointments and reports are kept for record keeping. This action cannot be undone by you.'
+                  : 'You cannot deactivate while you have upcoming pending or approved appointments.'}
+              </span>
+            </div>
+            <ReasonSelect
+              label={accountAction === 'delete' ? 'Deletion Reason' : 'Reason (optional)'}
+              options={accountOptions}
+              choice={accountReason}
+              custom={accountCustomReason}
+              onChoiceChange={(value) => { setAccountReason(value); setAccountError(''); }}
+              onCustomChange={(value) => { setAccountCustomReason(value); setAccountError(''); }}
+              allowEmpty={accountAction !== 'delete'}
+              emptyLabel="No reason"
+            />
+            <div className="form-group">
+              <label className="required">Confirm Password</label>
+              <PasswordInput
+                name="accountPassword"
+                value={accountPassword}
+                onChange={(e) => { setAccountPassword(e.target.value); setAccountError(''); }}
+                placeholder="Enter your password"
+                show={showAccountPass}
+                toggleShow={() => setShowAccountPass(!showAccountPass)}
+              />
+            </div>
+            {accountError && <div className="alert alert-error">{accountError}</div>}
+            <div className="modal-actions">
+              <button className="btn btn-outline" disabled={accountLoading} onClick={closeAccountAction}>Cancel</button>
+              <button className="btn btn-danger" disabled={accountLoading} onClick={runAccountAction}>
+                {accountLoading
+                  ? 'Please wait...'
+                  : accountAction === 'delete' ? 'Yes, Delete My Account' : 'Yes, Deactivate My Account'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

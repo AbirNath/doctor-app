@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { applicationAPI, doctorAPI } from '../services/api';
+import { applicationAPI, doctorAPI, supportAPI } from '../services/api';
+import ContactAdmin, { SupportDetails, DEFAULT_SUPPORT } from '../components/ContactAdmin';
 
 const ApplyDoctor = () => {
   const { user } = useAuth();
@@ -12,12 +13,19 @@ const ApplyDoctor = () => {
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [support, setSupport] = useState(DEFAULT_SUPPORT);
 
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
   useEffect(() => {
     fetchData();
   }, [user]);
+
+  useEffect(() => {
+    supportAPI.getContact()
+      .then(({ data }) => setSupport(data))
+      .catch(() => setSupport(DEFAULT_SUPPORT));
+  }, []);
 
   const fetchData = async () => {
     try {
@@ -91,7 +99,7 @@ const ApplyDoctor = () => {
           <div className="doctor-profile-grid">
             <div className="doctor-profile-item">
               <span className="dp-label"><i className="fas fa-id-card" /> Registration No</span>
-              <span className="dp-value">{doctorProfile.registrationNo || '—'}</span>
+              <span className="dp-value">{doctorProfile.registrationNo || '-'}</span>
             </div>
             <div className="doctor-profile-item">
               <span className="dp-label"><i className="fas fa-briefcase-medical" /> Specialization</span>
@@ -99,7 +107,7 @@ const ApplyDoctor = () => {
             </div>
             <div className="doctor-profile-item">
               <span className="dp-label"><i className="fas fa-graduation-cap" /> Qualifications</span>
-              <span className="dp-value">{doctorProfile.qualifications || '—'}</span>
+              <span className="dp-value">{doctorProfile.qualifications || '-'}</span>
             </div>
             <div className="doctor-profile-item">
               <span className="dp-label"><i className="fas fa-calendar-alt" /> Experience</span>
@@ -116,7 +124,7 @@ const ApplyDoctor = () => {
                   <span className="day-chips">
                     {doctorProfile.availableDays.map((day) => <span key={day} className="day-chip">{day.slice(0, 3)}</span>)}
                   </span>
-                ) : '—'}
+                ) : '-'}
               </span>
             </div>
           </div>
@@ -146,6 +154,14 @@ const ApplyDoctor = () => {
             {application.adminMessage && (
               <span className="reject-reason"><strong>Reason:</strong> {application.adminMessage}</span>
             )}
+            <ContactAdmin
+              defaultEmail={user?.email || ''}
+              defaultName={user ? `${user.firstname || ''} ${user.lastname || ''}`.trim() : ''}
+              support={support}
+              label="Ask the Admin"
+              className="btn btn-outline btn-sm"
+              onSent={(message) => setMsg(message)}
+            />
           </div>
         )}
 
@@ -187,6 +203,22 @@ const ApplyDoctor = () => {
             {saving ? 'Submitting...' : application?.applicationStatus === 'rejected' ? 'Reapply' : application?.applicationStatus === 'pending' ? 'Pending Approval' : 'Submit Application'}
           </button>
         </form>
+
+        <div className="support-help-block">
+          <div>
+            <strong>Need help?</strong>
+            <p>If your doctor profile was removed or you need help with an application, contact the admin team.</p>
+            <SupportDetails support={support} />
+          </div>
+          <ContactAdmin
+            defaultEmail={user?.email || ''}
+            defaultName={user ? `${user.firstname || ''} ${user.lastname || ''}`.trim() : ''}
+            support={support}
+            label="Contact Admin"
+            className="btn btn-outline btn-sm"
+            onSent={(message) => setMsg(message)}
+          />
+        </div>
       </div>
     </div>
   );

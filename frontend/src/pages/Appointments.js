@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { appointmentAPI, doctorAPI } from '../services/api';
+import { appointmentAPI, doctorAPI, reasonAPI } from '../services/api';
 import DoctorCalendar from '../components/DoctorCalendar';
+import ReasonSelect from '../components/ReasonSelect';
 
 const fmt = (h) => {
   const hour = Math.floor(h);
@@ -96,9 +97,14 @@ const Appointments = () => {
   const [doctorUserId, setDoctorUserId] = useState('');
   const [doctorCalDate, setDoctorCalDate] = useState('');
   const [confirm, setConfirm] = useState(null);
-  const [statusReason, setStatusReason] = useState('');
+  const [reasonChoice, setReasonChoice] = useState('');
+  const [customReason, setCustomReason] = useState('');
   const [reasonError, setReasonError] = useState('');
+  const [reasonOptions, setReasonOptions] = useState({ approve: [], reject: [], cancel: [] });
   const [aptFilter, setAptFilter] = useState('all');
+  const [reschedule, setReschedule] = useState(null);
+  const [rescheduleSaving, setRescheduleSaving] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState('');
 
   const statusFilters = ['all', 'pending', 'approved', 'rejected', 'completed', 'cancelled'];
   const showFilter = user?.role === 'user' || user?.role === 'doctor';
@@ -112,6 +118,10 @@ const Appointments = () => {
   const availableDays = selectedDoctor?.availableDays || [];
   const selectedDay = form.date ? dayNameForDate(form.date) : '';
   const dateAvailable = !form.date || availableDays.length === 0 || availableDays.includes(selectedDay);
+
+  const rescheduleDays = reschedule?.availableDays || [];
+  const rescheduleDay = reschedule?.date ? dayNameForDate(reschedule.date) : '';
+  const rescheduleDateAvailable = !reschedule?.date || rescheduleDays.length === 0 || rescheduleDays.includes(rescheduleDay);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -130,6 +140,16 @@ const Appointments = () => {
     if (['all', 'pending', 'approved', 'rejected', 'completed', 'cancelled'].includes(s)) setAptFilter(s);
     else setAptFilter('all');
   }, [location.search]);
+
+  useEffect(() => {
+    const fetchReasons = async () => {
+      try {
+        const { data } = await reasonAPI.get();
+        setReasonOptions(data.appointment || { approve: [], reject: [], cancel: [] });
+      } catch { setReasonOptions({ approve: [], reject: [], cancel: [] }); }
+    };
+    fetchReasons();
+  }, []);
 
   useEffect(() => {
     fetchData();
@@ -200,22 +220,23 @@ const Appointments = () => {
       ? `Dr. ${apt.doctorUser?.firstname || ''} ${apt.doctorUser?.lastname || ''}`.trim()
       : `${apt.user?.firstname || ''} ${apt.user?.lastname || ''}`.trim();
     setConfirm({ id: apt._id, action, name });
-    setStatusReason('');
+    setReasonChoice('');
+    setCustomReason('');
     setReasonError('');
   };
 
   const runConfirmed = () => {
     if (!confirm) return;
     const { id, action } = confirm;
-    if (action === 'reject' && !statusReason.trim()) {
-      setReasonError('Rejection reason is required');
+    const reason = (reasonChoice === 'Other' ? customReason : reasonChoice).trim();
+    if (action === 'reject' && !reason) {
+      setReasonError(reasonChoice === 'Other' ? 'Please write the rejection reason' : 'Rejection reason is required');
       return;
     }
-    if (action === 'cancel' && !statusReason.trim()) {
-      setReasonError('Cancellation reason is required');
+    if (action === 'cancel' && !reason) {
+      setReasonError(reasonChoice === 'Other' ? 'Please write the cancellation reason' : 'Cancellation reason is required');
       return;
     }
-    const reason = statusReason.trim();
     setConfirm(null);
     if (action === 'cancel') {
       handleCancel(id, reason);
@@ -232,6 +253,51 @@ const Appointments = () => {
       fetchData();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to cancel appointment');
+    }
+  };
+
+  const openReschedule = (apt) => {
+    setReschedule({
+      id: apt._id,
+      doctorName: `Dr. ${apt.doctorUser?.firstname || ''} ${apt.doctorUser?.lastname || ''}`.trim(),
+      doctorUserId: apt.doctorUser?._id || '',
+      currentDate: new Date(apt.date).toISOString().slice(0, 10),
+      currentSlot: apt.timeSlot,
+      wasApproved: apt.status === 'approved',
+      availableDays: apt.doctor?.availableDays || [],
+      date: '',
+      timeSlot: '',
+    });
+    setRescheduleError('');
+  };
+
+  const handleReschedule = async (e) => {
+    e.preventDefault();
+    if (!reschedule) return;
+    setRescheduleError('');
+    if (!reschedule.date || !reschedule.timeSlot) {
+      setRescheduleError('Select a new date and time slot');
+      return;
+    }
+    if (!rescheduleDateAvailable) {
+      setRescheduleError(`${reschedule.doctorName} is not available on ${rescheduleDay}. Available days: ${rescheduleDays.map((d) => d.slice(0, 3)).join(', ')}.`);
+      return;
+    }
+    setRescheduleSaving(true);
+    try {
+      await appointmentAPI.reschedule(reschedule.id, {
+        date: reschedule.date,
+        timeSlot: reschedule.timeSlot,
+      });
+      setMsg(reschedule.wasApproved
+        ? 'Appointment rescheduled. It is pending doctor approval again.'
+        : 'Appointment rescheduled successfully');
+      setReschedule(null);
+      fetchData();
+    } catch (err) {
+      setRescheduleError(err.response?.data?.message || 'Failed to reschedule appointment');
+    } finally {
+      setRescheduleSaving(false);
     }
   };
 
@@ -462,12 +528,85 @@ const Appointments = () => {
                 </>
               )}
               {user?.role === 'user' && (apt.status === 'pending' || apt.status === 'approved') && (
-                <button className="btn btn-sm btn-danger" onClick={() => requestConfirm(apt, 'cancel')}>Cancel</button>
+                <>
+                  <button className="btn btn-sm btn-outline" onClick={() => openReschedule(apt)}>Reschedule</button>
+                  <button className="btn btn-sm btn-danger" onClick={() => requestConfirm(apt, 'cancel')}>Cancel</button>
+                </>
               )}
             </div>
           </div>
         ))}
       </div>
+
+      {reschedule && (
+        <div className="modal-overlay" onClick={() => !rescheduleSaving && setReschedule(null)}>
+          <div className="modal-box modal-wide" onClick={(e) => e.stopPropagation()}>
+            <h3>
+              <i className="fas fa-calendar-alt" style={{ color: 'var(--primary)' }} />
+              Reschedule Appointment
+            </h3>
+            <p>
+              <strong>{reschedule.doctorName}</strong><br />
+              Current slot: {new Date(reschedule.currentDate).toLocaleDateString()} at {reschedule.currentSlot}
+            </p>
+            <form onSubmit={handleReschedule}>
+              {rescheduleError && <div className="alert alert-error">{rescheduleError}</div>}
+              <div className="form-group">
+                <label className="required">New Date</label>
+                <input
+                  type="date"
+                  value={reschedule.date}
+                  min={todayString()}
+                  onChange={(e) => setReschedule({ ...reschedule, date: e.target.value, timeSlot: '' })}
+                  required
+                />
+              </div>
+              {rescheduleDays.length > 0 && (
+                <div className="day-chips" style={{ marginBottom: '10px' }}>
+                  {rescheduleDays.map((day) => <span key={day} className="day-chip">{day.slice(0, 3)}</span>)}
+                </div>
+              )}
+              {reschedule.date && !rescheduleDateAvailable && (
+                <div className="alert alert-error" style={{ marginBottom: '12px' }}>
+                  {reschedule.doctorName} is not available on {rescheduleDay}. Available days: {rescheduleDays.map((d) => d.slice(0, 3)).join(', ')}.
+                </div>
+              )}
+              {reschedule.doctorUserId && reschedule.date && rescheduleDateAvailable && (
+                <div style={{ marginBottom: '12px', padding: '10px', background: '#f9f9ff', borderRadius: '8px', border: '1px solid #e8e8ff' }}>
+                  <label style={{ fontWeight: 600, fontSize: '13px', color: '#555', display: 'block', marginBottom: '6px' }}>
+                    <i className="fas fa-calendar-alt" /> Available Slots
+                  </label>
+                  <DoctorCalendar
+                    doctorUserId={reschedule.doctorUserId}
+                    selectedDate={reschedule.date}
+                    onSlotSelect={(slot) => setReschedule({ ...reschedule, timeSlot: slot })}
+                  />
+                </div>
+              )}
+              {reschedule.timeSlot && (
+                <p className="slot-hint">
+                  <i className="fas fa-check-circle" /> Selected time: {reschedule.timeSlot}
+                </p>
+              )}
+              {reschedule.wasApproved && (
+                <p className="slot-hint">
+                  <i className="fas fa-info-circle" /> This appointment is approved. Rescheduling sends it back to the doctor for approval.
+                </p>
+              )}
+              <div className="modal-actions">
+                <button type="button" className="btn btn-outline" onClick={() => setReschedule(null)} disabled={rescheduleSaving}>Back</button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={rescheduleSaving || !reschedule.date || !reschedule.timeSlot || !rescheduleDateAvailable}
+                >
+                  {rescheduleSaving ? 'Rescheduling...' : 'Confirm Reschedule'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {confirm && (
         <div className="modal-overlay" onClick={() => setConfirm(null)}>
@@ -482,18 +621,17 @@ const Appointments = () => {
             <p>
               Are you sure you want to <strong>{confirm.action === 'approve' ? 'approve' : confirm.action === 'reject' ? 'reject' : 'cancel'}</strong> the appointment {confirm.action === 'cancel' ? 'with' : 'of'} <strong>{confirm.name}</strong>?
             </p>
-            <div className="form-group">
-              <label className={confirm.action === 'approve' ? '' : 'required'}>
-                {confirm.action === 'approve' ? 'Note (optional)' : confirm.action === 'reject' ? 'Rejection Reason' : 'Cancellation Reason'}
-              </label>
-              <textarea
-                rows="3"
-                placeholder={confirm.action === 'approve' ? 'Add any note for the patient (optional)...' : confirm.action === 'reject' ? 'State the reason for rejection...' : 'State the reason for cancellation...'}
-                value={statusReason}
-                onChange={(e) => { setStatusReason(e.target.value); setReasonError(''); }}
-              />
-              {reasonError && <p className="field-error">{reasonError}</p>}
-            </div>
+            <ReasonSelect
+              label={confirm.action === 'approve' ? 'Note (optional)' : confirm.action === 'reject' ? 'Rejection Reason' : 'Cancellation Reason'}
+              options={reasonOptions[confirm.action] || []}
+              choice={reasonChoice}
+              custom={customReason}
+              onChoiceChange={(value) => { setReasonChoice(value); setReasonError(''); }}
+              onCustomChange={(value) => { setCustomReason(value); setReasonError(''); }}
+              allowEmpty={confirm.action === 'approve'}
+              placeholder={confirm.action === 'reject' ? 'Select a rejection reason' : 'Select a cancellation reason'}
+              error={reasonError}
+            />
             <div className="modal-actions">
               <button className="btn btn-outline" onClick={() => setConfirm(null)}>No</button>
               <button className={`btn ${confirm.action === 'approve' ? 'btn-success' : 'btn-danger'}`} onClick={runConfirmed}>

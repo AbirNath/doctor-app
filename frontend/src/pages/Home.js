@@ -34,7 +34,7 @@ const Home = () => {
 
       <section className="features">
         <h2>Why Choose Us?</h2>
-        <p>Everything you need for seamless healthcare management</p>
+        <p>Everything you need for simple healthcare management</p>
         <div className="feature-cards">
           <div className="feature-card">
             <i className="fas fa-user-md" />

@@ -9,8 +9,20 @@ const protect = async (req, res, next) => {
     if (!user) {
       return res.status(401).json({ message: 'User not found' });
     }
+    if (user.isDeleted) {
+      return res.status(403).json({
+        message: 'Account has been deleted',
+        code: 'ACCOUNT_DELETED',
+        reason: user.deletedReason || '',
+        deletedBy: user.deletedBy || 'self',
+      });
+    }
     if (user.status === 'inactive') {
-      return res.status(403).json({ message: 'Account is deactivated' });
+      return res.status(403).json({
+        message: 'Account is deactivated',
+        code: user.deactivatedBy === 'self' ? 'SELF_DEACTIVATED' : 'ADMIN_DEACTIVATED',
+        reason: user.statusReason || '',
+      });
     }
     req.user = user;
     next();

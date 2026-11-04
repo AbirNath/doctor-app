@@ -7,6 +7,7 @@ const {
   getAllAppointments,
   updateAppointmentStatus,
   cancelAppointment,
+  rescheduleAppointment,
   getDoctorSlots,
 } = require('../controllers/appointmentController');
 const { protect, adminOnly, doctorOnly } = require('../middleware/auth');
@@ -18,5 +19,6 @@ router.get('/doctor-slots', getDoctorSlots);
 router.get('/all', protect, adminOnly, getAllAppointments);
 router.put('/:id/status', protect, updateAppointmentStatus);
 router.put('/:id/cancel', protect, cancelAppointment);
+router.put('/:id/reschedule', protect, rescheduleAppointment);
 
 module.exports = router;
