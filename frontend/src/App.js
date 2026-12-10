@@ -12,6 +12,7 @@ import Doctors from './pages/Doctors';
 import Appointments from './pages/Appointments';
 import AdminDashboard from './pages/AdminDashboard';
 import ForgotPassword from './pages/ForgotPassword';
+import Chatbot from './components/Chatbot';
 import './App.css';
 
 const HomeRoute = () => {
@@ -39,6 +40,7 @@ const App = () => {
             <Route path="/forgot-password" element={<ForgotPassword />} />
           </Routes>
         </main>
+        <Chatbot />
         <footer className="footer">
           <p>&copy; 2026 MediConnect. All rights reserved.</p>
         </footer>

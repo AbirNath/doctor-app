@@ -38,6 +38,7 @@ app.use('/api/analytics', require('./routes/analytics'));
 app.use('/api/reasons', require('./routes/reasons'));
 app.use('/api/audit', require('./routes/audit'));
 app.use('/api/support', require('./routes/support'));
+app.use('/api/chatbot', require('./routes/chatbot'));
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', message: 'Doctor App API is running' });

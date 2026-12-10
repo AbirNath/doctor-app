@@ -97,4 +97,9 @@ export const supportAPI = {
   updateRequest: (id, data) => API.put(`/support/requests/${id}`, data),
 };
 
+export const chatbotAPI = {
+  message: (message) => API.post('/chatbot/message', { message }),
+  getDoctorSlots: (doctorUserId, date) => API.get('/appointments/doctor-slots', { params: { doctorUserId, date } }),
+};
+
 export default API;
