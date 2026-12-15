@@ -8,9 +8,12 @@ dotenv.config();
 connectDB();
 
 const app = express();
+const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000';
+
+app.set('trust proxy', 1);
 
 app.use(cors({
-  origin: 'http://localhost:3000',
+  origin: clientUrl,
   credentials: true,
 }));
 
@@ -24,6 +27,7 @@ app.use(session({
   cookie: {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
     maxAge: 1000 * 60 * 60 * 24,
   },
 }));
