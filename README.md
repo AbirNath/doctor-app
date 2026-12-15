@@ -59,7 +59,7 @@ Optional support contact settings:
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `SUPPORT_EMAIL` | `support@doctorapp.com` | Email shown on blocked login and doctor application screens |
+| `SUPPORT_EMAIL` | `support@mediconnect.com` | Email shown on blocked login and doctor application screens |
 | `SUPPORT_PHONE` | empty | Phone number shown with the support details |
 | `SUPPORT_HOURS` | `Monday to Friday, 9:00 AM - 6:00 PM` | Support availability text |
 
@@ -88,7 +88,7 @@ Frontend runs on http://localhost:3000.
 
 | Role   | Email               | Password  |
 | ------ | ------------------- | --------- |
-| Admin  | admin@doctorapp.com | admin123  |
+| Admin  | admin@mediconnect.com | admin@123  |
 
 Doctors and patients can be registered from the app.
 
