@@ -9,7 +9,7 @@ const seedAdmin = async () => {
     await mongoose.connect(process.env.MONGO_URI);
     console.log('MongoDB connected');
 
-    const existing = await User.findOne({ email: 'admin@doctorapp.com' });
+    const existing = await User.findOne({ email: 'admin@gmail.com' });
     if (existing) {
       console.log('Admin already exists');
       process.exit(0);
@@ -18,7 +18,7 @@ const seedAdmin = async () => {
     await User.create({
       firstname: 'Admin',
       lastname: 'User',
-      email: 'admin@doctorapp.com',
+      email: 'admin@gmail.com',
       password: 'admin123',
       role: 'admin',
       age: 30,
@@ -28,7 +28,7 @@ const seedAdmin = async () => {
       status: 'active',
     });
 
-    console.log('Admin created: admin@doctorapp.com / admin123');
+    console.log('Admin created: admin@gmail.com / admin123');
     process.exit(0);
   } catch (error) {
     console.error(error);
